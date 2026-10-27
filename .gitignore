@@ -1,0 +1,22 @@
+
+# Historial y datos de sesión de R
+
+.Rhistory
+.RData
+.Ruserdata
+.RDataTemp
+
+# Carpetas
+
+.Rproj.user/
+data/
+img/
+ref/
+quarto/Dashboard_files/
+quarto/Meteorological Data Processing_files/
+
+# Extensiones 
+*.html
+*.qgz
+*.docx
+*.Rproj
