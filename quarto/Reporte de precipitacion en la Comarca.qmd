@@ -1,0 +1,219 @@
+---
+title: "Reporte de precipitación en la Comarca"
+author: 
+  - name: Pablo Sarango
+    email: sarangop@si.edu
+    affiliation: 
+      - name: Smithsonian Tropical Research Institute 
+        url: https://striresearch.si.edu/aguasalud/es/home/
+format: 
+  html:
+    toc: true
+    toc-title: Tabla de contenidos
+    number-sections: false
+    theme: cosmo
+    page-layout: full 
+    embed-resources: true
+    self-contained-math: true
+
+
+editor: visual
+execute: 
+  echo: false
+  warning: false
+  include: false
+---
+
+```{r libraries}
+
+library(tidyverse)   # Conjunto de librerías para manipulación y visualización de datos
+library(plotly)      # Gráficos interactivos
+library(lubridate)   # Manipular fechas y horas fácilmente
+library(showtext)    # Usar fuentes externas (Google Fonts, TTF) en gráficos  
+library(readxl)
+library(leaflet)
+
+```
+
+```{r import_data}
+
+datos <- readRDS("../data/rds/procesamiento_reporte.rds")
+
+comarca <- datos$comarca
+estaciones <- datos$estaciones
+precipitacion_diaria <- datos$precipitacion_diaria
+precipitacion_acumulada <- datos$precipitacion_acumulada
+
+```
+
+## Descripción de variables
+
+En el archivo `Rainfall_Comarca_Merge.csv` contiene las siguientes columnas:
+
+- `archivo`: Indicador del archivo sobre el cual se ha trabajado.
+- `Fecha_Hora`: Fecha y Hora bajo el estándar ISO8601.
+- `Temperatura`: Temperatura en °C registada cada 5 min.
+- `Evento`: Regristo del movimiento del balancín. Se registra cada vez que se llena el balancín y produce un *tip.*
+- `Lluvia`: Transformación de `Evento` a cantidad de lluvia registrada. Un evento equilave a 0.254 mm de lluvia.
+- `Fecha`: Fecha de registro.
+- `Hora`: Hora en formato 24h.
+- `Origen`: Archivo de donde se extrajo la información.
+- `Sitio`: Código de la estación de donde proviene los datos.
+
+## Gráficos
+
+```{r levels_and_colors}
+
+# Niveles del factor y colores
+sites <- levels(precipitacion_acumulada$Sitio)
+
+colores <- c(
+  "#0072B2",
+  "#D55E00",
+  "#009E73",
+  "#CC79A7",
+  "#E6AB02"
+)
+
+
+```
+
+### Precipitación diaria por sitio
+
+```{r graph_interactive_precipitation_daily}
+#| include: true
+
+y_range <- range(precipitacion_diaria$Lluvia_diaria, na.rm = TRUE)
+
+plots <- lapply(seq_along(sites), function(i) {
+  s <- sites[i]
+  df <- precipitacion_diaria %>% filter(Sitio == s) %>% arrange(Fecha)
+
+  
+  plot_ly(df, 
+          x = ~Fecha, 
+          y = ~Lluvia_diaria, 
+          type = "bar",
+          name = s, 
+          marker = list(color = colores[i]),
+          hovertemplate = ~paste0(
+          "<b>%{x}</b><br>",
+          "Sitio: %{customdata}<br>",
+          "Acumulado: %{y:.2f} mm<br>",
+          "<extra></extra>"
+    ),
+    customdata = ~Sitio,
+    hoverlabel = list(
+      font = list(color = "white"))) %>%
+    
+    layout(
+      xaxis = list(
+        rangeselector = list(
+          buttons = list(
+            list(count = 1,
+                 label = "1 mo",
+                 step = "month",
+                 stepmode = "backward"),
+            list(count = 2,
+                 label = "2 mo",
+                 step = "month",
+                 stepmode = "t"),
+            list(count = 3,
+                 label = "3 mo",
+                 step = "month",
+                 stepmode = "backward"),
+            list(step = "all", label = "All")  # muestra todo
+            )
+          ), 
+        title = "",
+        tickformat = "%d %b",
+        showgrid = FALSE,
+        tickfont = list(family = "Roboto"),
+        rangeslider = list(visible = TRUE,
+                           type = "date",
+                           thickness = 0.05,
+                           bgcolor = "lightgray",
+                           bordercolor = "black")
+      ),
+      yaxis = list(
+        titlefont = list(family = "Roboto"),
+        tickfont = list(family = "Roboto"),
+        tickformat = ".1f",
+        range = y_range   # <-- rango global
+      )
+    )
+})
+
+subplot(plots, nrows = length(sites), shareX = TRUE)
+
+```
+
+### Precipitación acumulada por sitio
+
+```{r graph_interactive_precipitation_accumulated}
+#| include: true
+
+# Interactive cumulative precipitation plot
+grafico_acumulado <- plot_ly(
+  data = precipitacion_acumulada,
+  x = ~Fecha,
+  y = ~Precipitacion_Acumulada,
+  color = ~Sitio,
+  colors = colores,
+  type = "scatter",
+  mode = "lines",
+  hovertemplate = paste0(
+    "<b>%{x|%d %b %Y}</b><br>",
+    "Sitio: %{fullData.name}<br>",
+    "Precipitación acumulada: %{y:.1f} mm",
+    "<extra></extra>"
+  )
+) %>%
+  layout(
+    xaxis = list(
+      title = "",
+      tickformat = "%d %b",
+      showgrid = FALSE,
+      tickfont = list(family = "Roboto"),
+      rangeselector = list(
+        buttons = list(
+          list(count = 1, label = "1 mo",
+               step = "month", stepmode = "backward"),
+          list(count = 2, label = "2 mo",
+               step = "month", stepmode = "backward"),
+          list(count = 3, label = "3 mo",
+               step = "month", stepmode = "backward"),
+          list(step = "all", label = "All")
+        )
+      ),
+      rangeslider = list(
+        visible = TRUE,
+        type = "date",
+        thickness = 0.05,
+        bgcolor = "lightgray"
+      )
+    ),
+    yaxis = list(
+      title = "Precipitación acumulada (mm)",
+      rangemode = "tozero",
+      tickformat = ".0f",
+      tickfont = list(family = "Roboto")
+    ),
+    legend = list(
+      orientation = "v",
+      x = 1.02,
+      xanchor = "left",
+      y = 1,
+      yanchor = "top"
+    ),
+    hovermode = "x unified"
+  ) %>%
+  config(
+    displaylogo = FALSE,
+    responsive = TRUE
+  )
+
+grafico_acumulado
+
+
+```
