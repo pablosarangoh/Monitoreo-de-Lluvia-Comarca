@@ -145,8 +145,8 @@ precipitacion_acumulada |>
     "rect",
     xmin = as.POSIXct("2025-09-01", tz = "America/Panama"),
     xmax = as.POSIXct("2025-10-31", tz = "America/Panama"),
-    ymin = 0,
-    ymax = 3000,
+    ymin = -Inf,
+    ymax = Inf,
     fill = "#457b9d",
     alpha = 0.2
   ) +
