@@ -129,7 +129,12 @@ theme_science <- function(base_size = 20,
 # cummulative_precipitation -----------------------------------------------
 
 # Gráfica base
-p_cummulative <- ggplot(precipitacion_acumulada, aes(
+
+
+precipitacion_acumulada |> 
+  filter(Sitio != "Piedra Grande") |> 
+
+ggplot(aes(
   x     = Fecha_Hora,
   y     = Precipitacion_Acumulada,
   color = Sitio
@@ -137,30 +142,28 @@ p_cummulative <- ggplot(precipitacion_acumulada, aes(
   
   geom_line(linewidth = 2) +
   
-  
-  
-  scale_y_continuous(limits = c(0, 2500), 
-                     expand = expansion(mult = 0,
-                                        add = 0)) +
-  
   scale_color_manual(values = colores) +
   
   labs(
-    title    = "title_text",
+    title    = NULL,
     subtitle = NULL,
-    x        = "",
-    y        = "y_text",
-    color    = NULL  # <- elimina el título de la leyenda
+    x        = NULL,
+    y        = NULL
   ) +
   
   scale_x_datetime(
     date_breaks = "1 month",
     labels      = scales::label_date(
       format = "%b",
-      locale = "en"
-    ))
+      locale = "en" 
+    )) + 
+  
+  theme_minimal() +
+  
+  theme(
+    legend.position      = "top",
+    legend.justification = "right")
     
-p_cummulative
 
 # plot --------------------------------------------------------------------
 
