@@ -140,7 +140,7 @@ ggplot(aes(
   color = Sitio
 )) +
   
-  geom_line(linewidth = 2) +
+  geom_line(linewidth = 1.5) +
   
   scale_color_manual(values = colores) +
   
@@ -162,7 +162,15 @@ ggplot(aes(
   
   theme(
     legend.position      = "top",
-    legend.justification = "right")
+    legend.justification = "right",
+    
+    # Paneles
+    panel.border = element_rect(
+      color     = "grey70",
+      fill      = NA,
+      linewidth = 0.5
+    ),
+    panel.spacing = unit(2, "lines"),)
     
 
 # plot --------------------------------------------------------------------
