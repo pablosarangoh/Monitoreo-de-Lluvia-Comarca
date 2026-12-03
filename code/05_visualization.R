@@ -133,44 +133,57 @@ theme_science <- function(base_size = 20,
 
 precipitacion_acumulada |> 
   filter(Sitio != "Piedra Grande") |> 
-
-ggplot(aes(
-  x     = Fecha_Hora,
-  y     = Precipitacion_Acumulada,
-  color = Sitio
-)) +
+  
+  ggplot(aes(
+    x     = Fecha_Hora,
+    y     = Precipitacion_Acumulada,
+    color = Sitio
+  )) +
+  
+  # Background: date range
+  annotate(
+    "rect",
+    xmin = as.POSIXct("2025-09-01", tz = "America/Panama"),
+    xmax = as.POSIXct("2025-10-31", tz = "America/Panama"),
+    ymin = 0,
+    ymax = 3000,
+    fill = "#457b9d",
+    alpha = 0.2
+  ) +
   
   geom_line(linewidth = 1.5) +
   
   scale_color_manual(values = colores) +
   
-  labs(
-    title    = NULL,
-    subtitle = NULL,
-    x        = NULL,
-    y        = NULL
-  ) +
-  
   scale_x_datetime(
     date_breaks = "1 month",
-    labels      = scales::label_date(
+    labels = scales::label_date(
       format = "%b",
-      locale = "en" 
-    )) + 
+      locale = "en"
+    )
+  ) +
+  
+  labs(
+    title = NULL,
+    subtitle = NULL,
+    x = NULL,
+    y = NULL
+  ) +
   
   theme_minimal() +
   
   theme(
-    legend.position      = "top",
+    legend.position = "top",
     legend.justification = "right",
     
-    # Paneles
     panel.border = element_rect(
-      color     = "grey70",
-      fill      = NA,
+      color = "grey70",
+      fill = NA,
       linewidth = 0.5
     ),
-    panel.spacing = unit(2, "lines"),)
+    
+    panel.spacing = unit(2, "lines")
+  )
     
 
 # plot --------------------------------------------------------------------
