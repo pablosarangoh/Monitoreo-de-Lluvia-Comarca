@@ -100,6 +100,7 @@ precipitacion_anual <- precipitacion_mensual |>
 saveRDS(
   list(
     precipitacion_acumulada = precipitacion_acumulada,
+    precipitacion_mensual = precipitacion_mensual,
     precipitacion_promedio_mensual = precipitacion_promedio_mensual, 
     precipitacion_anual = precipitacion_anual
   ),
