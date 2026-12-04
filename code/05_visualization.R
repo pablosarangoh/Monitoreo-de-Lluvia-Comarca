@@ -175,6 +175,7 @@ precipitacion_acumulada |>
   theme(
     legend.position = "top",
     legend.justification = "right",
+    legend.title = element_blank(),
     
     panel.border = element_rect(
       color = "grey70",
@@ -186,7 +187,7 @@ precipitacion_acumulada |>
   )
     
 
-# plot --------------------------------------------------------------------
+ins# plot --------------------------------------------------------------------
 
 colores <- c(
   "#1f77b4",  # azul
