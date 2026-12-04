@@ -35,6 +35,9 @@ comarca <- comarca |>
         "Piedra Grande"
       )
     )
+  ) |> 
+  filter(
+    Sitio != "Piedra Grande"
   )
 
 
@@ -73,14 +76,21 @@ precipitacion_mensual <- comarca|>
   summarise(
     Lluvia_Mensual = sum(Lluvia, na.rm = TRUE),
     .groups = "drop"
+  ) |> 
+  mutate(
+    Estacionalidad = case_when(
+      Lluvia_Mensual < 100 ~ "Dry", 
+      TRUE ~ "Rainy"
+    )
   )
 
-# Mean monthly precipitation ---------------------------------------------
 
-precipitacion_promedio_mensual <- precipitacion_mensual |>
-  group_by(Sitio, Mes) |>
+# Seasonal_precipitation --------------------------------------------------
+
+precipitacion_temporada <- precipitacion_mensual |> 
+  group_by(Sitio, Estacionalidad) |> 
   summarise(
-    Lluvia_Promedio = mean(Lluvia_Mensual, na.rm = TRUE),
+    Lluvia = sum(Lluvia_Mensual, na.rm = TRUE),
     .groups = "drop"
   )
 
@@ -88,12 +98,13 @@ precipitacion_promedio_mensual <- precipitacion_mensual |>
 
 # El registro es por año, es decir toma 2025, no todo el registro como en acumulada
 precipitacion_anual <- precipitacion_mensual |>
-  group_by(Sitio, Año) |>
+  group_by(Sitio) |>
   summarise(
     Lluvia_Anual = sum(Lluvia_Mensual, na.rm = TRUE),
     .groups = "drop"
   )
 
+precipitacion_promedio_anual <- mean(precipitacion_anual$Lluvia_Anual)
 
 # export_data -------------------------------------------------------------
 
@@ -106,3 +117,4 @@ saveRDS(
   ),
   "data/rds/02_data_wrangling.rds"
 )
+
