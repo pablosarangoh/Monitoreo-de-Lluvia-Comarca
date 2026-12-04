@@ -130,7 +130,7 @@ theme_science <- function(base_size = 20,
 # Gráfica base
 
 
-precipitacion_acumulada |> 
+p_acumulada <- precipitacion_acumulada |> 
   filter(Sitio != "Piedra Grande") |> 
   
   ggplot(aes(
@@ -166,7 +166,7 @@ precipitacion_acumulada |>
     title = NULL,
     subtitle = NULL,
     x = NULL,
-    y = NULL
+    y = "Precipitation (mm)"
   ) +
   
   theme_minimal() +
@@ -196,35 +196,48 @@ colores <- c(
   "#9467bd"   # morado
 )
 
-p <- precipitacion_mensual |> 
+p_mensual <- precipitacion_mensual |> 
   ggplot(aes(x = Mes, y = Lluvia_Mensual, fill = Sitio)) +
   
   geom_col(width = 0.7) +
   
   facet_wrap(
     ~ Sitio,
-    ncol = 2,
+    ncol =1,
     axes = "all_x"
   ) +
   
-  scale_fill_manual(values = setNames(colores, unique(precipitacion_mensual$Sitio))) +
+  scale_fill_manual(values = colores) +
   
   labs(
     x = "",
-    y = "Monthly precipitation (mm)"
+    y = "Precipitation (mm)"
   ) +
   
   theme_minimal() +
   
   theme(
-    legend.position = "none",
-    strip.text = element_text(face = "bold"),
-    axis.text.x = element_text(angle = 45, hjust = 1)
+    legend.position = "top",
+    legend.justification = "right",
+    legend.title = element_blank(),
+    
+    strip.text = element_blank(),
+    axis.text.x = element_text(angle = 45, hjust = 1), 
+    
+    panel.border = element_rect(
+      color = "grey70",
+      fill = NA,
+      linewidth = 0.5
+    )
   )
 
-p
+patchwork <- p_acumulada | p_mensual 
 
-
+patchwork + 
+  plot_annotation(
+    tag_levels = "A",
+    tag_suffix = ")"
+  )
 
 # annual_precipitation ----------------------------------------------------
 
@@ -265,8 +278,8 @@ p_anual
 # export ------------------------------------------------------------------
 
 ggsave(
-  filename = "img/monthly_precipitation.png",  # nombre del archivo
-  plot     = p,                             # objeto ggplot
+  filename = "img/patchwork.png",  # nombre del archivo
+  plot     = patchwork,                             # objeto ggplot
   width    = 16,                            # ancho en pulgadas
   height   = 9,                             # alto en pulgadas
   dpi      = 300                             # resolución (alta para publicaciones)
