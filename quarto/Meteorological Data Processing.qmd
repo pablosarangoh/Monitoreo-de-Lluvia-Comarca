@@ -1,0 +1,388 @@
+---
+title: "Meteorological Data Processing"
+subtitle: "Rainfall and Temperature — Comarca Ngäbe-Buglé"
+author: 
+  - name: Pablo Sarango
+    email: sarangop@si.edu
+    affiliation: 
+      - name: Smithsonian Tropical Research Institute 
+        url: https://striresearch.si.edu/aguasalud/es/home/
+  
+format: 
+  html:
+    toc: true
+    toc-title: On this page
+    number-sections: false
+    theme: cosmo
+    other-links:
+      - text: Personal Linkedin
+        icon: linkedin
+        href: https://www.linkedin.com/in/pablo-sarangoh/
+      
+      - text: Project Repository
+        icon: github
+        href: https://github.com/pablosarangoh/250305-Pasantias-STRI
+
+editor: visual
+---
+
+# Introduction and objectives
+
+This document describes the workflow used to import, clean, process, and summarize raw rainfall data collected by five meteorological stations in the Comarca Ngäbe-Buglé, Panama.
+
+The workflow begins with raw data exported from HOBOware and includes the conversion of tipping-bucket events into rainfall depth (mm), the organization of observations by date and station, and the generation of precipitation summaries and indicators for subsequent analysis and visualization.
+
+# Data sources and station information
+
+## Input files
+
+The input data consist of CSV files containing observations recorded by the meteorological stations. The files are exported from HOBOware and include temperature measurements and tipping-bucket event records.
+
+Files follow the naming convention `YYMMDD_RG_STATION`, where `YYMMDD` represents the date associated with the file and `STATION` identifies the station. For example, `250812_RG_CABIMO` corresponds to a file associated with the Cabimo station.
+
+## Station information
+
+Five tipping-bucket rain gauges are included in the monitoring network. Table 1 summarizes their locations, ownership, elevation, equipment specifications, and installation dates.
+
+| Station Id | Latitude | Longitude | Elevation (m.a.s.l) | Type | Brand | Model | Install date |
+|----|----|----|----|----|----|----|----|
+| RG_PIEDRA_GRANDE | 8.526787 | -81.4577 |  | Tipping Bucket | Davis | Rain Collector II | 14/4/2026 |
+| RG_EL_CABIMO | 8.38696 | -81.4283 | 215 | Tipping Bucket | Davis | Rain Collector II | 12/8/2025 |
+| RG_LLANO_BONITO | 8.446673 | -81.3649 | 252 | Tipping Bucket | Davis | Rain Collector II | 14/8/2025 |
+| RG_CABUYA | 8.454577 | -81.4928 | 620 | Tipping Bucket | Davis | Rain Collector II | 13/8/2025 |
+| RG_EL_PIRO_2 | 8.410503 | -81.5227 | 347 | Tipping Bucket | Davis | Rain Collector II | 13/8/2025 |
+
+: Table 1. Meteorological station metadata.
+
+```{r map_stations}
+#| echo: false
+#| warning: false
+
+library(readxl)
+library(tidyverse)
+library(leaflet)
+library(leaflet.extras)
+
+estaciones <- read_excel(
+  "../data/metadata_estaciones.xlsx",
+  sheet = "estaciones"
+)
+
+iconos <- awesomeIcons(
+  icon = "cloud",
+  library = "fa"
+)
+
+leaflet(estaciones) %>%
+  addProviderTiles(providers$Stadia.StamenTerrain) %>%
+  addAwesomeMarkers(
+    lng = ~lon,
+    lat = ~lat,
+    icon = iconos,
+    label = ~estacion_id,
+    labelOptions = labelOptions(
+      style = list(
+        "font-size" = "13px",
+        "font-weight" = "bold",
+        "color" = "#1B4965",
+        "background-color" = "white",
+        "border" = "1px solid #1B4965",
+        "border-radius" = "4px",
+        "padding" = "4px 8px"
+      ),
+      textsize = "13px",
+      direction = "top",
+      offset = c(0, -10)
+    )
+  ) %>%
+  setView(
+    lng = mean(estaciones$lon, na.rm = TRUE),
+    lat = mean(estaciones$lat, na.rm = TRUE),
+    zoom = 11
+  )
+```
+
+## Recorded variables
+
+The raw CSV files exported from HOBOware contain timestamps, temperature measurements, tipping-bucket event records, and logger status fields.
+
+- **Date and time:** Each record includes a timestamp in the GMT−05:00 time zone. Temperature observations are recorded at five-minute intervals.
+
+- **Temperature (°C)**: Represents the temperature measured by the connected sensor at each timestamp.
+
+- **Event (units):** Records tipping-bucket events detected by the data logger. Each tip corresponds to a calibrated volume of collected water and is converted into rainfall depth (mm) using the established millimeters-per-tip factor. Records without a tipping event are treated as zero rainfall, provided the data record is valid and the absence of an event is not due to missing data.
+
+- **Logger status fields:** `Host Connected`, `Coupler Attached`, `Stopped`, and `End Of File` record equipment or data-logging status events. These fields are used to identify relevant changes in logger status and are not direct meteorological measurements.
+
+The logger and sensor serial numbers included in the column headers provide equipment identification metadata.
+
+## Conversion of tipping-bucket events to rainfall depth
+
+A tipping-bucket rain gauge measures rainfall indirectly. Rain enters a collector with a known catchment area and is directed into a small, pivoting bucket mechanism. Once a bucket fills to a calibrated volume, it tips, empties, and prepares to collect water again. Each tip is recorded as an event.
+
+To express each event as rainfall depth in millimeters, the volume of water associated with one tip is divided by the collector's catchment area.
+
+The rainfall depth corresponding to one tip is calculated as:
+
+$$
+P_{\mathrm{tip}}=\frac{V_{\mathrm{tip}}}{A}
+$$
+
+where:
+
+- $P_{\mathrm{tip}}$ is the rainfall depth per tip (mm).
+
+- $V_{\mathrm{tip}}$ is the calibrated volume of water per tip (mm³).
+
+- $A$ is the collector's catchment area (mm²).
+
+Because $1\ \mathrm{mm}$ of rainfall over an area of $1\ \mathrm{mm}^2$ corresponds to $1\ \mathrm{mm}^3$ of water, this ratio directly gives the rainfall depth in millimeters.
+
+For a circular collector, the catchment area is calculated from its diameter:
+
+$$
+A=\pi\left(\frac{D}{2}\right)^2
+$$
+
+where $D$ is the internal diameter of the collector opening.
+
+## Calibration and rainfall calculation
+
+The rainfall depth per tip should be determined using the collector's effective catchment area and, preferably, a calibration measurement of the water volume required to produce a known number of tips.
+
+For example, if a calibration test shows that 100 mL of water produces 18 tips, the mean volume per tip is:
+
+$$
+V_{\mathrm{tip}}=\frac{100}{18}
+=5.56\ \mathrm{mL/tip}
+$$
+
+Since $1\ \mathrm{mL}=1000\ \mathrm{mm}^3$, this is approximately $5556\ \mathrm{mm}^3$ per tip. The rainfall depth per tip can then be calculated by dividing this volume by the collector's catchment area.
+
+Once the calibrated rainfall depth per tip is established, precipitation is calculated as:
+
+$$
+P=N_{\mathrm{tips}}\times P_{\mathrm{tip}}
+$$
+
+where $N_{\mathrm{tips}}$ is the number of recorded tips during the period of interest.
+
+Thus, if one tip corresponds to $0.254\ \mathrm{mm}$, for example, 10 tips represent $2.54\ \mathrm{mm}$ of rainfall. The value of $0.254\ \mathrm{mm/tip}$ should only be used if it is consistent with the instrument specifications or calibration results.
+
+In the processing workflow, records without a tipping event are assigned zero rainfall, while positive event counts are converted to rainfall depth using the calibrated millimeters-per-tip factor.
+
+# Software and libraries
+
+## Software environment
+
+Data importation, cleaning, processing, analysis, and visualization were performed using `R version 4.4.2 (2024-10-31)`. The workflow was developed in the R environment for Windows (`x86_64-w64-mingw32, UCRT`).
+
+Raw meteorological data were exported from `HOBOware Pro version 3.7.28` before being processed in R.
+
+## R packages
+
+The workflow uses the following R packages:
+
+| Package | Main purpose in the workflow |
+|----|----|
+| `tidyverse` | Data manipulation, transformation, reshaping, and visualization. |
+| `plotly` | Creation of interactive plots for exploring meteorological data. |
+| `lubridate` | Parsing, handling, and extracting components from dates and times. |
+| `showtext` | Loading and rendering external fonts in figures. |
+| `readxl` | Importing station metadata from Excel files. |
+| `leaflet` | Creating interactive maps to display meteorological station locations. |
+
+These packages support the processing pipeline, from importing the raw CSV files and organizing the observations to calculating precipitation summaries and generating visual outputs.
+
+```{r packages_version}
+#| echo: false
+#| warning: false
+
+packages <- c(
+  "tidyverse",
+  "plotly",
+  "lubridate",
+  "showtext",
+  "readxl",
+  "leaflet"
+)
+
+package_versions <- tibble::tibble(
+  Package = packages,
+  Version = vapply(
+    packages,
+    function(pkg) as.character(packageVersion(pkg)),
+    character(1)
+  )
+)
+
+knitr::kable(package_versions, caption = "R package versions")
+```
+
+# Importing data
+
+This section describes the importation and initial processing of raw meteorological data exported from HOBOware Pro. The workflow identifies the relevant columns, removes records associated with a logger status marker, standardizes the date and time fields, calculates rainfall depth from tipping-bucket events, and combines the data from multiple CSV files into a single dataset.
+
+## Set up necessary libraries
+
+The `pacman::p_load()` function loads the required packages and automatically attempts to install any that are not already installed.
+
+```{r required_libraries}
+# Install pacman if it is not already installed
+if (!requireNamespace("pacman", quietly = TRUE)) {
+  install.packages("pacman")
+}
+
+# Load required packages
+pacman::p_load(
+  tidyverse,
+  plotly,
+  lubridate,
+  showtext,
+  readxl,
+  leaflet
+)
+```
+
+## Input file location and identification
+
+Raw CSV files are stored in the `../data/csv/raw/` directory. The `list.files()` function retrieves the paths of all files matching the `.csv` filename pattern in this directory. Setting `full.names = TRUE` ensures that the resulting vector contains the complete file paths required for subsequent importation.
+
+```{r importing_data}
+# Directory containing raw CSV files
+origin_folder <- "../data/csv/raw/"
+
+# Identify all CSV files in the directory
+csv_paths <- list.files(
+  path = origin_folder,
+  pattern = "\\.csv$",
+  full.names = TRUE,
+  ignore.case = TRUE
+)
+
+# Check the number of files found
+length(csv_paths)
+```
+
+## Data import and column identification
+
+The `importar_rg()` function standardizes the data from each station so that files with different recording periods can be processed consistently.
+
+The function performs the following operations:
+
+- Reads the CSV file using `read.csv()`, with `skip = 1` to skip the header.
+
+- Locates the date/time, temperature, event, and host-status columns using their names rather than fixed column positions.
+
+- Searches the `Host Connected` field for the marker `"registered"` and removes that row and all subsequent rows when the marker is found.
+
+- Retains the timestamp, temperature, and tipping-bucket event records.
+
+- Ronverts timestamps into R date-time objects and extracts separate date and time variables.
+
+- Converts tipping-bucket event counts into rainfall depth using a factor of 0.254 mm per tip.
+
+- Records the source filename and extracts the station identifier from the filename.
+
+The rainfall calculation assumes that `Evento` represents the number of tips recorded in each observation. If each positive record represents exactly one tip, the resulting rainfall is 0.254 mm per event. If the field contains a count of multiple tips, multiplying by the count is necessary.
+
+The time zone `Etc/GMT+5` represents UTC−05:00, matching the time zone indicated in the exported files. Confirm that this is the intended interpretation of the original timestamps before processing the complete dataset.
+
+```{r function_importar}
+#| code-fold: true
+#| code-summary: "Show the code"
+
+
+importar_rg <- function(path) {
+  
+  # Import raw data, skipping the first row
+  raw <- read.csv(path, skip = 1)
+  
+  # Identify relevant columns by their names
+  col_fecha <- grep("Date", names(raw),
+                    ignore.case = TRUE, value = TRUE)[1]
+  
+  col_temp <- grep("Temp", names(raw),
+                   ignore.case = TRUE, value = TRUE)[1]
+  
+  col_event <- grep("Event", names(raw),
+                    ignore.case = TRUE, value = TRUE)[1]
+  
+  col_host <- grep("Host", names(raw),
+                   ignore.case = TRUE, value = TRUE)[1]
+  
+  # Check that all required columns are present
+  columnas_requeridas <- c(
+    col_fecha, col_temp, col_event, col_host
+  )
+  
+  if (any(is.na(columnas_requeridas))) {
+    stop("A required column is missing in file: ", basename(path))
+  }
+  
+  # Standardize the Host Connected field
+  host_clean <- raw[[col_host]] |>
+    as.character() |>
+    trimws() |>
+    tolower()
+  
+  # Remove rows starting at the 'registered' marker, if present
+  corte <- which(host_clean == "registered")
+  
+  if (length(corte) > 0 && corte[1] > 1) {
+    raw <- raw[seq_len(corte[1] - 1), ]
+  }
+  
+  # Select relevant variables and process observations
+  df <- raw |>
+    select(
+      Fecha_Hora = all_of(col_fecha),
+      Temperatura_Celsius = all_of(col_temp),
+      Evento = all_of(col_event)
+    ) |>
+    mutate(
+      Fecha_Hora = lubridate::mdy_hms(
+        Fecha_Hora,
+        tz = "Etc/GMT+5"
+      ),
+      
+      Evento = readr::parse_number(
+        as.character(Evento)
+      ),
+      
+      Lluvia = case_when(
+        Evento == 0 ~ 0,
+        Evento > 0  ~ Evento * 0.254,
+        TRUE        ~ NA_real_
+      ),
+      
+      Fecha = as.Date(Fecha_Hora),
+      Hora = hms::as_hms(Fecha_Hora),
+      
+      Origen = tools::file_path_sans_ext(
+        basename(path)
+      ),
+      
+      Sitio = stringr::str_split(
+        Origen, "_", simplify = TRUE
+      )[, 3]
+    )
+  
+  return(df)
+}
+```
+
+## Merge of the station datasets
+
+Finally, `map_dfr()` applies the `importar_rg()` function to every path in `csv_paths` and combines the resulting data frames by rows into a single dataset named `comarca`.
+
+The resulting dataset contains the processed observations from all imported files, together with their timestamps, temperature measurements, rainfall values, and source identifiers. It serves as the input for the subsequent calculation of daily, hourly, and monthly precipitation summaries and other meteorological indicators.
+
+```{r merge_dataset}
+# Import and combine all CSV files into one data frame
+comarca <- purrr::map_dfr(
+  csv_paths,
+  importar_rg,
+  .id = "archivo"
+)
+```

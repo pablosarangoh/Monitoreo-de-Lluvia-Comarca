@@ -1,0 +1,311 @@
+---
+title: "Comarca Rainfall Data"
+author: "Pablo Sarango"
+format: dashboard
+theme: cosmo
+---
+
+# Summary
+
+```{r}
+library(tidyverse)   # Conjunto de librerías para manipulación y visualización de datos
+library(plotly)      # Gráficos interactivos
+library(lubridate)   # Manipular fechas y horas fácilmente
+library(showtext)    # Usar fuentes externas (Google Fonts, TTF) en gráficos  
+library(bslib)
+library(htmltools)
+library(leaflet)
+
+```
+
+```{r}
+datos_dashboard <- readRDS(
+  "../data/rds/dashboard_lluvia.rds"
+)
+```
+
+```{r}
+
+lluvia_total_sitio <- datos_dashboard$lluvia_total_sitio
+mes_mas_lluvioso <- datos_dashboard$mes_mas_lluvioso
+dias_con_lluvia <- datos_dashboard$dias_con_lluvia
+
+precipitacion_diaria <- datos_dashboard$precipitacion_diaria
+precipitacion_mensual <- datos_dashboard$precipitacion_mensual
+precipitacion_acumulada <- datos_dashboard$precipitacion_acumulada
+
+estaciones <- datos_dashboard$estaciones
+```
+
+## Row - Value Box
+
+```{r}
+bslib::value_box(
+  
+  title = tagList(
+    tags$h4("Total precipitation")
+  ),
+  
+  value = tagList(
+  tags$strong(
+    paste0(
+      round(
+        lluvia_total_sitio %>%
+          filter(Sitio == "PIRO") %>%
+          pull(Lluvia_Total),
+        0
+      ),
+      " mm"
+    )
+  )
+),
+  theme = "light"
+)
+
+```
+
+```{r}
+
+  bslib::value_box(
+  
+  title = tagList(
+    tags$h4("Rainiest month")
+  ),
+  
+  value = tagList(
+    tags$strong(
+      
+            paste(mes_mas_lluvioso %>% 
+          filter(Sitio == "PIRO") %>% 
+          pull(Mes), 
+          
+          mes_mas_lluvioso %>% 
+          filter(Sitio == "PIRO") %>% 
+          pull(Año)
+          
+          )
+          )
+  ),
+  theme = "light"
+)
+
+```
+
+```{r}
+ bslib::value_box(
+  
+  title = tagList(
+    tags$h4("Number days with rain")
+  ),
+  
+  value = tagList(
+    tags$strong(paste0(
+      round(dias_con_lluvia %>% 
+          filter(Sitio == "PIRO") %>% 
+          pull(Dias_Lluviosos),
+        0)))
+  ),
+  theme = "light"
+)
+```
+
+## Row - Plot
+
+```{r}
+
+pm <- precipitacion_mensual %>%
+  filter(Sitio == "PIRO") %>%
+  ggplot(aes(x = Mes, y = Lluvia_Mensual)) +
+  geom_col(fill = "steelblue") +
+  labs(
+    title = "Precipitación mensual - PIRO",
+    x = "Mes",
+    y = "Precipitación (mm)"
+  ) +
+  theme_minimal()
+
+ggplotly(pm)
+```
+
+# Daily Precipitation
+
+::: {.card title="Daily cumulative precipitation"}
+```{r}
+# Calcular rango global
+
+# Sitios y colores
+sites <- unique(precipitacion_diaria$Sitio)
+colores <- c(
+  "#1f77b4",  # azul
+  "#ff7f0e",  # naranja
+  "#2ca02c",  # verde
+  "#d62728",  # rojo
+  "#9467bd"   # morado
+)
+
+y_range <- range(precipitacion_diaria$Lluvia_diaria, na.rm = TRUE)
+
+plots <- lapply(seq_along(sites), function(i) {
+  s <- sites[i]
+  df <- precipitacion_diaria %>% filter(Sitio == s) %>% arrange(Fecha)
+
+  
+  plot_ly(df, 
+          x = ~Fecha, 
+          y = ~Lluvia_diaria, 
+          type = "bar",
+          name = s, 
+          marker = list(color = colores[i]),
+          hovertemplate = ~paste0(
+          "<b>%{x}</b><br>",
+          "Sitio: %{customdata}<br>",
+          "Acumulado: %{y:.2f} mm<br>",
+          "<extra></extra>"
+    ),
+    customdata = ~Sitio,
+    hoverlabel = list(
+      font = list(color = "white"))) %>%
+    
+    layout(
+      xaxis = list(
+        rangeselector = list(
+          buttons = list(
+            list(count = 1,
+                 label = "1 mo",
+                 step = "month",
+                 stepmode = "backward"),
+            list(count = 2,
+                 label = "2 mo",
+                 step = "month",
+                 stepmode = "t"),
+            list(count = 3,
+                 label = "3 mo",
+                 step = "month",
+                 stepmode = "backward"),
+            list(step = "all", label = "All")  # muestra todo
+            )
+          ), 
+        title = "",
+        tickformat = "%d %b",
+        showgrid = FALSE,
+        tickfont = list(family = "Roboto"),
+        rangeslider = list(visible = TRUE,
+                           type = "date",
+                           thickness = 0.05,
+                           bgcolor = "lightgray",
+                           bordercolor = "black")
+      ),
+      yaxis = list(
+        titlefont = list(family = "Roboto"),
+        tickfont = list(family = "Roboto"),
+        tickformat = ".1f",
+        range = y_range   # <-- rango global
+      )
+    )
+})
+
+subplot(plots, nrows = length(sites), shareX = TRUE)
+
+```
+:::
+
+# Monthly Precipitation
+
+::: {.card title="Monthly cumulative precipitation"}
+```{r}
+# Calcular rango global
+
+# Sitios y colores
+sites <- unique(precipitacion_diaria$Sitio)
+colores <- c(
+  "#1f77b4",  # azul
+  "#ff7f0e",  # naranja
+  "#2ca02c",  # verde
+  "#d62728",  # rojo
+  "#9467bd"   # morado
+)
+
+y_range <- range(precipitacion_mensual$Lluvia_Mensual, na.rm = TRUE)
+
+plots <- lapply(seq_along(sites), function(i) {
+  s <- sites[i]
+  df <- precipitacion_mensual %>% filter(Sitio == s) %>% arrange(Mes)
+
+  
+  plot_ly(df, 
+          x = ~Mes, 
+          y = ~Lluvia_Mensual, 
+          type = "bar",
+          name = s, 
+          marker = list(color = colores[i]),
+          hovertemplate = ~paste0(
+          "<b>%{x}</b><br>",
+          "Sitio: %{customdata}<br>",
+          "Acumulado: %{y:.2f} mm<br>",
+          "<extra></extra>"
+    ),
+    customdata = ~Sitio,
+    hoverlabel = list(
+      font = list(color = "white"))) %>%
+    
+    layout(
+      xaxis = list( 
+        title = "",
+        tickformat = "%d %b",
+        showgrid = FALSE,
+        tickfont = list(family = "Roboto")
+      ),
+      yaxis = list(
+        titlefont = list(family = "Roboto"),
+        tickfont = list(family = "Roboto"),
+        tickformat = ".1f",
+        range = y_range   # <-- rango global
+      )
+    )
+})
+
+subplot(plots, nrows = length(sites), shareX = FALSE)
+
+```
+:::
+
+# Total Cumulative Precipitation
+
+::: {.card title="Total cumulative precipitation"}
+```{r}
+# Graficar acumulado por sitio
+pa <- ggplot(precipitacion_acumulada, aes(x = Fecha_Hora, y = Precipitacion_Acumulada, color = Sitio)) +
+  geom_line(size = 1) +
+  labs(
+    x = "Mes",
+    y = "Precipitación Acumulada (mm)",
+    color = "Sitio"
+  ) +
+  scale_x_datetime(
+    date_breaks = "1 month",
+    date_labels = "%b"
+  ) +
+  theme_minimal() +
+  theme(
+    text = element_text(size = 12),
+    legend.position = "bottom"
+  )
+
+ggplotly(pa)
+```
+:::
+
+# Locations
+
+```{r}
+leaflet(estaciones) %>%
+  addProviderTiles(providers$Stadia.StamenTerrain) %>%
+  addCircleMarkers(
+    ~lon,
+    ~lat,
+    radius = 10,
+    color = "purple",
+    fillOpacity = 1,
+    popup = ~estacion_id
+  )
+```
