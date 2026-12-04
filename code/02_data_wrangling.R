@@ -94,6 +94,12 @@ precipitacion_temporada <- precipitacion_mensual |>
     .groups = "drop"
   )
 
+precipitacion_mensual |> 
+  group_by(Mes, Estacionalidad) |>  
+  summarise(
+    Lluvia = sum(Lluvia_Mensual, na.rm = TRUE),
+    .groups = "drop"
+  )
 # mean_seasonal_precipitation ---------------------------------------------
 
 precipitacion_temporada_promedio <- precipitacion_temporada |> 
@@ -122,7 +128,6 @@ saveRDS(
   list(
     precipitacion_acumulada = precipitacion_acumulada,
     precipitacion_mensual = precipitacion_mensual,
-    precipitacion_promedio_mensual = precipitacion_promedio_mensual, 
     precipitacion_anual = precipitacion_anual
   ),
   "data/rds/02_data_wrangling.rds"

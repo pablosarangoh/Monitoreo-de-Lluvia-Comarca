@@ -15,8 +15,7 @@ data <- readRDS(
 
 precipitacion_acumulada  <- data[[1]]
 precipitacion_mensual <- data[[2]]
-precipitacion_promedio_mensual <- data[[3]]
-precipitacion_anual <- data[[4]]
+precipitacion_anual <- data[[3]]
  
 
 # theme -------------------------------------------------------------------
@@ -143,8 +142,8 @@ precipitacion_acumulada |>
   # Background: date range
   annotate(
     "rect",
-    xmin = as.POSIXct("2025-09-01", tz = "America/Panama"),
-    xmax = as.POSIXct("2025-10-31", tz = "America/Panama"),
+    xmin = as.POSIXct("2025-12-16", tz = "America/Panama"),
+    xmax = as.POSIXct("2026-04-01", tz = "America/Panama"),
     ymin = -Inf,
     ymax = Inf,
     fill = "#457b9d",
@@ -187,7 +186,7 @@ precipitacion_acumulada |>
   )
     
 
-ins# plot --------------------------------------------------------------------
+# plot --------------------------------------------------------------------
 
 colores <- c(
   "#1f77b4",  # azul
