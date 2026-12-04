@@ -94,6 +94,16 @@ precipitacion_temporada <- precipitacion_mensual |>
     .groups = "drop"
   )
 
+# mean_seasonal_precipitation ---------------------------------------------
+
+precipitacion_temporada_promedio <- precipitacion_temporada |> 
+  group_by(Estacionalidad) |>  
+  summarise(
+    Lluvia_promedio = mean(Lluvia, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+
 # Annual precipitation ----------------------------------------------------
 
 # El registro es por año, es decir toma 2025, no todo el registro como en acumulada
