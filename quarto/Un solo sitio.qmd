@@ -1,0 +1,1105 @@
+---
+title: "Un solo sitio"
+format: html
+editor: visual
+---
+
+# Introducción
+
+Voy a unir los datos de un solo sitio en un solo data frame.
+
+## Librerías necesarias
+
+```{r}
+library(tidyverse)   # Conjunto de librerías para manipulación y visualización de datos
+library(plotly)      # Gráficos interactivos
+library(lubridate)   # Manipular fechas y horas fácilmente
+library(showtext)    # Usar fuentes externas (Google Fonts, TTF) en gráficos  
+library(readxl)
+library(leaflet)
+```
+
+## Importar datos
+
+- Al importar `skip = 1` toma la primera fila como la que contiene los nombres de las columnas.
+
+- Con `select()` seleccionamos las columnas de temperatura y *precipitación* *(eventos).*
+
+Como los datos se guardan en diferentes carpetas según las fechas de lectura existen distintos `origin_folder`.
+
+```{r}
+
+# Ruta donde se encuentran los archivos a leer
+origin_folder <- "../data/csv/raw/"
+
+# Ruta completa de cada archivo dentro de la carpeta 
+csv_paths <- list.files(path = origin_folder,
+                        pattern = ".csv",
+                        full.names = TRUE) 
+
+
+importar_rg <- function(path) {
+
+  raw <- read.csv(path, skip = 1)
+
+  # Detectar columnas importantes
+  col_fecha <- names(raw)[grepl("Date", 
+                                names(raw), 
+                                ignore.case = TRUE)]
+  col_temp  <- names(raw)[grepl("Temp", 
+                                names(raw), 
+                                ignore.case = TRUE)]
+  col_event <- names(raw)[grepl("Event", 
+                                names(raw), 
+                                ignore.case = TRUE)]
+  col_host  <- names(raw)[grepl("Host", 
+                                names(raw), 
+                                ignore.case = TRUE)]
+
+  # Eliminar filas innecesarias
+  host_clean <- raw[[col_host]] %>%
+    as.character() %>%
+    trimws() %>%
+    tolower()
+
+  corte <- which(host_clean == "registered")
+
+  if (length(corte) > 0) {
+    raw <- raw[1:(corte[1] - 1), ]
+  }
+
+  df <- raw %>%
+    select(
+      Fecha_Hora = !!sym(col_fecha),
+      Temperatura_Celcius = !!sym(col_temp),
+      Evento = !!sym(col_event)
+    ) %>%
+    mutate(
+      Fecha_Hora = mdy_hms(
+        Fecha_Hora,
+        tz = "America/Guayaquil"
+      ),
+      Lluvia = case_when(
+        Evento == 0 ~ 0,
+        Evento > 0  ~ 0.254,
+        TRUE ~ NA_real_
+      ),
+      Fecha = as_date(Fecha_Hora),
+      Hora = hms::as_hms(Fecha_Hora)
+    ) %>%
+    mutate(
+      Origen = tools::file_path_sans_ext(basename(path)),
+      Sitio = str_split(Origen, "_") %>% map_chr(3)
+    )
+
+  return(df)
+}
+```
+
+```{r}
+
+comarca <- map_dfr(csv_paths, importar_rg, .id = "archivo") 
+
+```
+
+```{r export_cvs}
+# 
+# write_csv(
+#   comarca, 
+#   "../data/csv/Rainfall_Comarca_Merge.csv"
+# )
+
+```
+
+## Tablas Resumen
+
+### Temperatura mínima, máxima y promedio diaria por sitio
+
+```{r}
+
+temperatura <- comarca  %>%
+  group_by(Fecha, Sitio) %>%
+  summarise(
+    Temp_max = max(Temperatura_Celcius, na.rm = TRUE),
+    Temp_min = min(Temperatura_Celcius, na.rm = TRUE),
+    Temp_media = mean(Temperatura_Celcius, na.rm = TRUE),
+    .groups = "drop")
+```
+
+### Diaria
+
+```{r}
+precipitacion_diaria <- comarca %>%
+  group_by(Fecha, Sitio) %>% 
+  summarise(Lluvia_diaria = sum(Lluvia, na.rm = TRUE), .groups = "drop")
+```
+
+### Acumulada
+
+```{r}
+precipitacion_acumulada <- comarca %>%
+  arrange(Sitio, Fecha_Hora) %>% 
+  group_by(Sitio) %>%
+  mutate(
+    Precipitacion_Acumulada =
+      cumsum(replace_na(Lluvia, 0))
+  ) %>%
+  ungroup()
+
+```
+
+### Mensual
+
+```{r}
+precipitacion_mensual <- comarca %>%
+  mutate(
+    Año = year(Fecha_Hora),
+    Mes = month(
+      Fecha_Hora,
+      label = TRUE,
+      abbr = TRUE
+    )
+  ) %>%
+  group_by(Sitio, Año, Mes) %>%
+  summarise(
+    Lluvia_Mensual = sum(Lluvia, na.rm = TRUE),
+    .groups = "drop"
+  )
+```
+
+### Intensidad horaria
+
+```{r}
+intensidad_horaria <- comarca %>%
+  mutate(Hora = floor_date(Fecha_Hora, "hour")) %>%
+  group_by(Sitio, Hora) %>%
+  summarise(
+    Lluvia_Hora = sum(Lluvia, na.rm = TRUE),
+    .groups = "drop"
+  )
+```
+
+### Localizaciones
+
+```{r}
+estaciones <- read_excel("../data/metadata_estaciones.xlsx",
+                   sheet = "estaciones")
+
+  leaflet(estaciones) %>%
+  addProviderTiles(providers$CartoDB.Positron) %>%
+  addCircleMarkers(
+    ~lon,
+    ~lat,
+    radius = 6,
+    color = "blue",
+    fillOpacity = 0.8,
+    popup = ~estacion_id
+  )
+```
+
+## Indicadores
+
+### Promedio diario lluvia por sitio
+
+```{r}
+promedio_diario_lluvia <- precipitacion_diaria %>%
+  group_by(Sitio) %>%
+  summarise(
+    Promedio_Diario = mean(Lluvia_diaria)
+  )
+
+promedio_diario_lluvia
+```
+
+### Mes más lluvioso
+
+```{r}
+mes_mas_lluvioso <- precipitacion_mensual %>%
+  group_by(Sitio) %>%
+  slice_max(
+    order_by = Lluvia_Mensual,
+    n = 1,
+    with_ties = FALSE
+  ) %>%
+  ungroup()
+```
+
+### Mes más seco
+
+```{r}
+mes_mas_seco <- precipitacion_mensual %>%
+  group_by(Sitio) %>%
+  slice_min(
+    order_by = Lluvia_Mensual,
+    n = 1,
+    with_ties = FALSE
+  ) %>%
+  ungroup()
+```
+
+### Lluvia total por sitio
+
+```{r}
+lluvia_total_sitio <- comarca %>%
+  group_by(Sitio) %>%
+  summarise(
+    Lluvia_Total = sum(Lluvia, na.rm = TRUE)
+  )
+```
+
+### Número de días con lluvia
+
+```{r}
+dias_con_lluvia <- precipitacion_diaria %>%
+  group_by(Sitio) %>%
+  summarise(
+    Dias_Monitoreados = n(),
+    Dias_Lluviosos = sum(Lluvia_diaria > 0),
+    Porcentaje_Lluviosos = 100 * Dias_Lluviosos / Dias_Monitoreados,
+    .groups = "drop"
+  )
+```
+
+### Intensidad maxima horaria por sitio
+
+```{r}
+max_intensidad_horaria <- intensidad_horaria %>%
+  group_by(Sitio) %>%
+  slice_max(
+    Lluvia_Hora,
+    n = 1,
+    with_ties = FALSE
+  )
+```
+
+### Numero de registros totales por sitio
+
+```{r}
+cobertura_datos <- comarca %>%
+  group_by(Sitio) %>%
+  summarise(
+    Registros = n(),
+    Inicio = min(Fecha_Hora),
+    Fin = max(Fecha_Hora)
+  )
+```
+
+# Exportar para el dashboard
+
+```{r}
+datos_dashboard <- list(
+  comarca = comarca,
+  temperatura = temperatura,
+  precipitacion_diaria = precipitacion_diaria,
+  precipitacion_mensual = precipitacion_mensual,
+  precipitacion_acumulada = precipitacion_acumulada,
+  mes_mas_lluvioso = mes_mas_lluvioso,
+  mes_mas_seco = mes_mas_seco,
+  dias_con_lluvia = dias_con_lluvia,
+  lluvia_total_sitio = lluvia_total_sitio,
+  estaciones = estaciones
+)
+
+saveRDS(
+  datos_dashboard,
+  "../data/rds/dashboard_lluvia.rds"
+)
+```
+
+# Visualizaciones
+
+## Visualización interactiva
+
+### Diaria
+
+```{r}
+
+# Sitios y colores
+sites <- unique(precipitacion_diaria$Sitio)
+colores <- c(
+  "#0072B2",
+  "#D55E00",
+  "#009E73",
+  "#CC79A7"
+)
+y_range <- range(precipitacion_diaria$Lluvia_diaria, na.rm = TRUE)
+
+plots <- lapply(seq_along(sites), function(i) {
+  s <- sites[i]
+  df <- precipitacion_diaria %>% filter(Sitio == s) %>% arrange(Fecha)
+
+  
+  plot_ly(df, 
+          x = ~Fecha, 
+          y = ~Lluvia_diaria, 
+          type = "bar",
+          name = s, 
+          marker = list(color = colores[i]),
+          hovertemplate = ~paste0(
+          "<b>%{x}</b><br>",
+          "Sitio: %{customdata}<br>",
+          "Acumulado: %{y:.2f} mm<br>",
+          "<extra></extra>"
+    ),
+    customdata = ~Sitio,
+    hoverlabel = list(
+      font = list(color = "white"))) %>%
+    
+    layout(
+      title = list(
+        text = "Precipitación acumulada diaria por sitio",
+        font = list(family = "Roboto Black", size = 18)
+      ),
+      xaxis = list(
+        rangeselector = list(
+          buttons = list(
+            list(count = 1,
+                 label = "1 mo",
+                 step = "month",
+                 stepmode = "backward"),
+            list(count = 2,
+                 label = "2 mo",
+                 step = "month",
+                 stepmode = "t"),
+            list(count = 3,
+                 label = "3 mo",
+                 step = "month",
+                 stepmode = "backward"),
+            list(step = "all", label = "All")  # muestra todo
+            )
+          ), 
+        title = "",
+        tickformat = "%d %b",
+        showgrid = FALSE,
+        tickfont = list(family = "Roboto"),
+        rangeslider = list(visible = TRUE,
+                           type = "date",
+                           thickness = 0.05,
+                           bgcolor = "lightgray",
+                           bordercolor = "black")
+      ),
+      yaxis = list(
+        titlefont = list(family = "Roboto"),
+        tickfont = list(family = "Roboto"),
+        tickformat = ".1f",
+        range = y_range   # <-- rango global
+      )
+    )
+})
+
+subplot(plots, nrows = length(sites), shareX = TRUE)
+
+```
+
+### Temperatura promedio diaria por sitio
+
+```{r}
+
+# Sitios y colores
+sites <- unique(temperatura_diaria$Sitio)
+colores <- c("#46A3E8", "#DC46E8", "#E88B46", "#52E846") 
+
+# Rango global de temperatura
+y_range <- range(temperatura_diaria$Temp_media, na.rm = TRUE)
+
+# Crear gráfico único con todas las temperaturas
+p_temp <- plot_ly()
+
+for (i in seq_along(sites)) {
+  s <- sites[i]
+  df <- temperatura_diaria %>% filter(Sitio == s) %>% arrange(Fecha)
+  
+  p_temp <- p_temp %>%
+    add_trace(
+      data = df,
+      x = ~Fecha,
+      y = ~Temp_media,
+      type = "scatter",
+      mode = "lines",
+      name = s,
+      line = list(color = colores[i], width = 2),
+      #marker = list(color = colores[i]),
+      customdata = ~Sitio,
+      hovertemplate = paste0(
+        "<b>%{x}</b><br>",
+        "Sitio: %{customdata}<br>",
+        "Temp: %{y:.2f} °C<br>",
+        "<extra></extra>"
+      ),
+      hoverlabel = list(
+      font = list(color = "white"))
+    )
+}
+
+# Layout del gráfico
+p_temp <- p_temp %>%
+  layout(
+    
+    # TITULO 
+    
+    title = list(
+      text = "Temperatura diaria por sitio",
+      font = list(family = "Roboto Black", size = 18)
+    ),
+    
+    # EJE Y
+    
+    yaxis = list(
+      title = "Temperatura (°C)",
+      titlefont = list(family = "Roboto"),
+      tickfont = list(family = "Roboto"),
+      tickformat = ".1f",
+      range = y_range
+    ),
+    
+    # EJE X
+    
+    xaxis = list(
+      rangeselector = list(
+        buttons = list(
+          list(count = 1, 
+               label = "1 mo", 
+               step = "month",
+               stepmode = "backward"),
+          list(count = 2, 
+               label = "2 mo", 
+               step = "month",
+               stepmode = "backward"),
+          list(count = 3, 
+               label = "3 mo", 
+               step = "month", 
+               stepmode = "backward"),
+          list(step = "all", 
+               label = "All")
+        )
+      ),
+      title = "",
+      tickformat = "%d %b",   # mostrar solo meses
+      showgrid = FALSE,
+      tickfont = list(family = "Roboto"),
+      rangeslider = list(
+        visible = TRUE,
+        type = "date",
+        thickness = 0.05,
+        bgcolor = "lightgray",
+        bordercolor = "black"
+      )
+    ),
+    
+    # LEYENDA 
+    
+    legend = list(title = 
+                    list(text = "Sitio",
+                         font = list(family = "Roboto Black")))
+  )
+
+p_temp
+
+
+```
+
+Lluvia cada 5 min
+
+```{r}
+
+df_heat <- df_5min %>%
+  mutate(
+    datetime = as.POSIXct(paste(Date, Time)),
+    hour = format(datetime, "%H")
+  ) %>%
+  group_by(Date, hour, Sublocation) %>%
+  summarise(rain = sum(Value), .groups = "drop")
+
+
+ggplot(df_heat, aes(Date, hour, fill = rain)) +
+  geom_tile() +
+  facet_wrap(~ Sublocation)
+
+```
+
+## Visualización estática
+
+### Diaria
+
+```{r}
+
+Sys.setlocale("LC_TIME", "C")
+
+
+precipitacion_diaria$Sitio <- dplyr::recode(precipitacion_diaria$Sitio,
+  "LLANO" = "Llano Bonito",
+  "PIRO"  = "El Piro 2",
+  "CABUYA"   = "Cabuya",
+  "CABIMO" = "El Cabimo",
+  "PIEDRA" = "Piedra Grande"
+)
+
+precipitacion_diaria$Sitio <- factor(
+  precipitacion_diaria$Sitio,
+  levels = c(
+    "El Piro 2",
+    "El Cabimo",
+    "Cabuya",
+    "Llano Bonito",
+    "Piedra Grande"
+  )
+)
+
+# Tipografías
+font_add_google(
+  name    = "Roboto",
+  family  = "title_font",
+  bold.wt = 900
+)
+
+font_add_google(
+  name    = "Roboto",
+  family  = "body_font",
+  bold.wt = 700
+)
+
+showtext_auto()
+
+
+# Texto
+title_text    <- "Cumulative precipitation"
+y_text <- "Precipitation (mm)"
+
+
+p <- ggplot(
+  precipitacion_diaria,
+  aes(
+    x = Fecha,
+    y = Lluvia_diaria,
+    fill = Sitio
+  )
+) +
+  
+  geom_col() +
+
+  facet_wrap(
+    ~ Sitio,
+    ncol = 1,
+    scales = "fixed"
+  ) +
+
+  scale_x_date(
+    date_breaks = "1 month",
+    date_labels = "%b"
+    
+  ) +
+
+  scale_fill_manual(values = colores) +
+
+  labs(
+    title = "Daily precipitation",
+    x = "",
+    y = "Precipitation (mm)"
+  ) +
+
+  theme_minimal() +
+
+  theme(
+    
+    # Titulos de los facets
+    strip.text = element_blank(),
+    
+    
+    # Título
+    plot.title.position = "plot",
+    plot.title = element_text(
+      family = "title_font",
+      face   = "bold",
+      size   = 80,
+      margin = margin(b = 20)),
+    
+    # Caption
+    plot.caption  = element_text(
+      family = "body_font", 
+      size   = 40, 
+      color  = "grey40", 
+      margin = margin(20,0,0,0)
+    ),
+    
+    # Leyenda encima, alineada a la derecha
+    legend.position      = "top",
+    legend.justification = "right",
+    legend.text          = element_text(
+                             family = "body_font",
+                             face   = "bold",
+                             size   = 54
+                           ),
+    legend.title         = element_blank(),
+    
+    # Paneles
+    panel.border = element_rect(
+      color     = "grey70",
+      fill      = NA,
+      linewidth = 0.5
+    ),
+    panel.spacing = unit(2, "lines"),
+    
+    # Ejes
+    axis.title.y = element_text(
+      family = "body_font",
+      face   = "bold",
+      size   = 54,
+      vjust  = 8
+    ),
+    axis.text.x = element_text(
+      family = "body_font",
+      face   = "bold",
+      size   = 54
+    ),
+    axis.text.y = element_text(
+      family = "body_font",
+      face   = "bold",
+      size   = 54
+    ),
+    
+    # Grid
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor.y = element_blank(),
+    
+    # Fondo y márgenes
+    plot.background = element_rect(
+      fill  = "white",
+      color = "white"
+    ),
+    plot.margin = margin(60, 60, 40, 60)
+  )
+# Mostrar gráfica
+```
+
+```{r}
+# Guardar la gráfica como PNG
+ggsave(
+  filename = "../img/prep_dia_poster.png",  # nombre del archivo
+  plot     = p,                             # objeto ggplot
+  width    = 16,                            # ancho en pulgadas
+  height   = 9,                             # alto en pulgadas
+  dpi      = 300                             # resolución (alta para publicaciones)
+)
+```
+
+### Precipitacion acumulada total
+
+```{r}
+precipitacion_acumulada$Sitio <- dplyr::recode(precipitacion_acumulada$Sitio,
+  "LLANO" = "Llano Bonito",
+  "PIRO"  = "El Piro 2",
+  "CABUYA"   = "Cabuya",
+  "CABIMO" = "El Cabimo",
+  "PIEDRA" = "Piedra Grande"
+)
+
+precipitacion_acumulada$Sitio <- factor(
+  precipitacion_acumulada$Sitio,
+  levels = c(
+    "El Piro 2",
+    "El Cabimo",
+    "Cabuya",
+    "Llano Bonito",
+    "Piedra Grande"
+  )
+)
+
+colores <- c(
+  "#1f77b4",  # azul
+  "#ff7f0e",  # naranja
+  "#2ca02c",  # verde
+  "#d62728",  # rojo
+  "#9467bd"   # morado
+)
+
+# Tipografías
+font_add_google(
+  name    = "Roboto",
+  family  = "title_font",
+  bold.wt = 900
+)
+
+font_add_google(
+  name    = "Roboto",
+  family  = "body_font",
+  bold.wt = 700
+)
+
+showtext_auto()
+
+
+# Texto
+title_text    <- "Cumulative precipitation"
+y_text <- "Precipitation (mm)"
+
+
+
+# Gráfica base
+p <- ggplot(precipitacion_acumulada, aes(
+      x     = Fecha_Hora,
+      y     = Precipitacion_Acumulada,
+      color = Sitio
+    )) +
+  
+  geom_line(linewidth = 2) +
+  
+  
+  
+  scale_y_continuous(limits = c(0, 2500), 
+                        expand = expansion(mult = 0,
+                                           add = 0)) +
+  
+  scale_color_manual(values = colores) +
+  
+  labs(
+    title    = title_text,
+    subtitle = NULL,
+    x        = "",
+    y        = y_text,
+    color    = NULL  # <- elimina el título de la leyenda
+  ) +
+  
+  scale_x_datetime(
+    date_breaks = "1 month",
+    labels      = scales::label_date(
+                    format = "%b",
+                    locale = "en"
+                  )
+  ) +
+  
+  theme_minimal() +
+  
+  theme(
+    # Título
+    plot.title.position = "plot",
+    plot.title = element_text(
+      family = "title_font",
+      face   = "bold",
+      size   = 80,
+      margin = margin(b = 20)),
+    
+    # Caption
+    plot.caption  = element_text(
+      family = "body_font", 
+      size   = 40, 
+      color  = "grey40", 
+      margin = margin(20,0,0,0)
+    ),
+    
+    # Leyenda encima, alineada a la derecha
+    legend.position      = "top",
+    legend.justification = "right",
+    legend.text          = element_text(
+                             family = "body_font",
+                             face   = "bold",
+                             size   = 54
+                           ),
+    legend.title         = element_blank(),
+    
+    # Paneles
+    panel.border = element_rect(
+      color     = "grey70",
+      fill      = NA,
+      linewidth = 0.5
+    ),
+    panel.spacing = unit(2, "lines"),
+    
+    # Ejes
+    axis.title.y = element_text(
+      family = "body_font",
+      face   = "bold",
+      size   = 54,
+      vjust  = 8
+    ),
+    axis.text.x = element_text(
+      family = "body_font",
+      face   = "bold",
+      size   = 54
+    ),
+    axis.text.y = element_text(
+      family = "body_font",
+      face   = "bold",
+      size   = 54
+    ),
+    
+    # Grid
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor.x = element_blank(),
+    
+    # Fondo y márgenes
+    plot.background = element_rect(
+      fill  = "white",
+      color = "white"
+    ),
+    plot.margin = margin(60, 60, 40, 60)
+  )
+
+# Mostrar gráfica
+```
+
+```{r}
+p
+```
+
+```{r}
+# Guardar la gráfica como PNG
+ggsave(
+  filename = "../img/prep_acum_poster.png",  # nombre del archivo
+  plot     = p,                             # objeto ggplot
+  width    = 16,                            # ancho en pulgadas
+  height   = 9,                             # alto en pulgadas
+  dpi      = 300                             # resolución (alta para publicaciones)
+)
+```
+
+### Temperatura maxima, minima y promedio por estacion
+
+```{r}
+# Histograma
+
+# Temperatura maxima, media y minima diria
+
+ggplot(temperatura_diaria, aes(x = Fecha)) +
+  geom_line(aes(y = Temp_max, color = "Máxima"), size = 0.6) +
+  geom_line(aes(y = Temp_min, color = "Mínima"), size = 0.6) +
+  geom_line(aes(y = Temp_media, color = "Media"), size = 0.6) +  # mapear color para la leyenda
+  # facet_wrap(~Origen) +
+  scale_color_manual(
+    values = c(
+      "Máxima" = "red",
+      "Mínima" = "blue",
+      "Media"  = "black"
+    )
+  ) +
+  labs(
+    title = "Temperatura máxima, mínima y media diaria por estación",
+    x = "Fecha",
+    y = "Temperatura (°C)",
+    color = "Temperatura"
+  ) +
+  scale_x_date(date_breaks = "1 day", date_labels = "%d") +
+  scale_y_continuous(n.breaks = 10) +
+  theme_bw()
+```
+
+### Precipitación acumulada diaria por sitio
+
+```{r}
+# Graficar acumulado por sitio
+ggplot(precipitacion_acumulada, aes(x = Fecha_Hora, y = Precipitacion_Acumulada, color = Sitio)) +
+  geom_line(size = 1) +
+  labs(
+    title = "Precipitación Acumulada por Sitio",
+    x = "Mes",
+    y = "Precipitación Acumulada (mm)",
+    color = "Sitio"
+  ) +
+  scale_x_datetime(
+    date_breaks = "1 month",
+    date_labels = "%b"
+  ) +
+  theme_minimal() +
+  theme(
+    text = element_text(size = 12),
+    legend.position = "bottom"
+  )
+```
+
+### Precipitación acumulada mensual
+
+Preparaciones
+
+```{r}
+precipitacion_mensual$Sitio <- dplyr::recode(precipitacion_mensual$Sitio,
+  "LLANO" = "Llano Bonito",
+  "PIRO"  = "El Piro 2",
+  "CABUYA"   = "Cabuya",
+  "CABIMO" = "El Cabimo",
+  "PIEDRA" = "Piedra Grande"
+)
+
+precipitacion_mensual$Sitio <- factor(
+  precipitacion_mensual$Sitio,
+  levels = c(
+    "El Piro 2",
+    "El Cabimo",
+    "Cabuya",
+    "Llano Bonito",
+    "Piedra Grande"
+  )
+)
+
+colores <- c(
+  "#1f77b4",  # azul
+  "#ff7f0e",  # naranja
+  "#2ca02c",  # verde
+  "#d62728",  # rojo
+  "#9467bd"   # morado
+)
+
+# Tipografías
+font_add_google(
+  name    = "Inter",
+  family  = "title_font",
+  bold.wt = 900
+)
+
+font_add_google(
+  name    = "Inter",
+  family  = "body_font",
+  bold.wt = 700
+)
+
+showtext_auto()
+
+# Texto
+title_text    <- "Monthly precipitation"
+caption_text  <- "Data: Agua Salud Project"
+
+
+precipitacion_mensual <- precipitacion_mensual %>%
+  mutate(
+    Mes_num = as.numeric(Mes),
+    Mes_date = as.Date(sprintf("%d-%02d-01", Año, Mes_num))
+  )
+
+meses_inicio <- seq(
+  from = floor_date(min(precipitacion_mensual$Mes_date), "month"),
+  to   = floor_date(max(precipitacion_mensual$Mes_date), "month"),
+  by   = "month"
+)
+```
+
+```{r}
+
+# Gráfica base
+p <- ggplot(precipitacion_mensual, aes(
+      x    = Mes_date,
+      y    = Lluvia_Mensual,
+      fill = Sitio
+    )) +
+  
+  geom_col(
+    width = 25
+  )  +
+  
+  scale_y_continuous(limits = c(0, 750), 
+                        expand = expansion(mult = 0,
+                                           add = 0)) +
+  
+  facet_wrap(
+    ~Sitio,
+    ncol           = 1,
+    strip.position = "right"
+  ) +
+  
+  scale_fill_manual(
+    values = colores
+  ) +
+  
+  labs(
+    title    = title_text,
+    subtitle = NULL,
+    caption  = caption_text,
+    x        = "",
+    y        = "Precipitation (mm)",
+    fill     = NULL  # <- elimina el título de la leyenda
+  ) +
+  
+  scale_x_date(
+    date_breaks = "1 month",
+    labels      = scales::label_date(
+                    format = "%b",
+                    locale = "en"
+                  )
+  ) +
+  
+  theme_minimal() +
+  
+  theme(
+    # Título
+    plot.title.position = "plot",
+    plot.title = element_text(
+      family = "title_font",
+      face   = "bold",
+      size   = 80,
+      margin = margin(b = 20)),
+    plot.caption  = element_text(family ="body_font", 
+                                 size = 40, 
+                                 color = "grey40", 
+                                 margin = margin(20,0,0,0)),
+    
+    # Leyenda encima, alineada a la derecha
+    legend.position      = "top",
+    legend.justification = "right",
+    legend.text          = element_text(
+                             family = "body_font",
+                             face   = "bold",
+                             size   = 46,
+                             color = "#4d4d4d"
+                           ),
+    legend.title         = element_blank(),  # <- también asegura que no haya título
+    # legend.key.height    = unit(1.2, "cm"),
+    
+    # Eliminar texto de los strips
+    strip.text.y = element_blank(),
+    strip.background = element_blank(),
+    
+    # Paneles
+    panel.border = element_rect(
+      color     = "grey70",
+      fill      = NA,
+      linewidth = 0.5
+    ),
+    
+    panel.grid.major = element_line(
+        color = "#e6e6e6",
+        linewidth = 0.5
+      ),
+
+      panel.grid.minor = element_blank(),
+    
+    panel.spacing = unit(2, "lines"),
+    
+    # Ejes
+    axis.title.y = element_text(
+      family = "body_font",
+      face   = "bold",
+      color = "#1a1a1a",
+      size   = 48,
+      vjust  = 8
+    ),
+    axis.text = element_text(
+      family = "body_font",
+      face   = "bold",
+      size   = 40,
+      color = "#4d4d4d"
+    ),
+    
+    # Grid
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor.x = element_blank(),
+    
+    axis.line.y = element_blank(),
+    
+    # Fondo y márgenes
+    plot.background = element_rect(
+      fill  = "white",
+      color = "white"
+    ),
+    plot.margin = margin(60, 60, 40, 60)
+  )
+
+p
+```
+
+```{r}
+
+ggsave(filename = "../img/prep_mes_poster.png",
+plot = p,
+width = 16,
+height = 9,
+units = "in",
+dpi = 300)
+
+```

@@ -1,0 +1,373 @@
+---
+title: "Poster"
+author: "Pablo Sarango"
+format: html
+editor: visual
+---
+
+# Tema para gráficos
+
+Librerías
+
+```{r}
+library(tidyverse)   # Conjunto de librerías para manipulación y visualización de datos
+library(plotly)      # Gráficos interactivos
+library(lubridate)   # Manipular fechas y horas fácilmente
+library(showtext)    # Usar fuentes externas (Google Fonts, TTF) en gráficos  
+library(readxl)
+library(leaflet)
+```
+
+### Tema
+
+```{r}
+
+theme_science <- function(base_size = 20,
+                          base_family = "body_font") {
+
+  theme_minimal(
+    base_size = base_size,
+    base_family = base_family
+  ) %+replace%
+
+    theme(
+
+      # 🧠 Texto general
+      text = element_text(
+        color = "#1a1a1a",
+        family = base_family
+      ),
+
+      # 📊 Título del gráfico
+      plot.title.position = "plot",
+      plot.title = element_text(
+        size = 80,
+        face = "bold",
+        color = "#1a1a1a",
+        margin = margin(b = 20)
+      ),
+
+      plot.subtitle = element_text(
+        size = 24,
+        color = "#4d4d4d",
+        margin = margin(b = 12)
+      ),
+
+      plot.caption = element_text(
+        size = 20,
+        color = "#7a7a7a",
+        hjust = 0
+      ),
+
+      # 📐 Fondo
+      panel.background = element_rect(
+        fill = "#ffffff",
+        color = NA
+      ),
+
+      plot.background = element_rect(
+        fill = "#ffffff",
+        color = NA
+      ),
+
+      # 📏 Grillas
+      panel.grid.major = element_line(
+        color = "#e6e6e6",
+        linewidth = 0.5
+      ),
+
+      panel.grid.minor = element_blank(),
+
+      # 📊 Ejes
+      axis.title = element_text(
+        size = 48,
+        face = "bold",
+        color = "#1a1a1a",
+        vjust  = 8
+      ),
+
+      axis.text = element_text(
+        size = 40,
+        face = "bold",
+        color = "#4d4d4d"
+      ),
+
+      axis.line = element_line(
+        color = "#d9d9d9",
+        linewidth = 0.6
+      ),
+
+      # Leyenda encima, alineada a la derecha
+    legend.position      = "top",
+    legend.justification = "right",
+    legend.text          = element_text(
+                             family = "body_font",
+                             face   = "bold",
+                             size   = 46,
+                             color = "#4d4d4d"
+                           ),
+    legend.title         = element_blank(),
+
+
+      legend.background = element_rect(
+        fill = "#ffffff",
+        color = NA
+      ),
+
+      legend.key = element_rect(
+        fill = "#ffffff",
+        color = NA
+      ),
+
+      # 📐 Espaciado
+      plot.margin = margin(60, 60, 40, 60)
+
+    )
+}
+
+```
+
+## Paleta de colores
+
+```{r}
+colores <- c(
+  "#1f77b4",  # azul
+  "#ff7f0e",  # naranja
+  "#2ca02c",  # verde
+  "#d62728",  # rojo
+  "#9467bd"   # morado
+)
+```
+
+# Visualizaciones
+
+## Precipitación acumulada
+
+Limpieza de nombres y factores (igual, solo ordenado)
+
+```{r}
+precipitacion_acumulada$Sitio <- dplyr::recode(precipitacion_acumulada$Sitio,
+  "LLANO" = "Llano Bonito",
+  "PIRO"  = "El Piro 2",
+  "CABUYA"   = "Cabuya",
+  "CABIMO" = "El Cabimo"
+  
+)
+
+precipitacion_acumulada$Sitio <- factor(
+  precipitacion_acumulada$Sitio,
+  levels = c(
+    "El Piro 2",
+    "El Cabimo",
+    "Cabuya",
+    "Llano Bonito"
+  )
+)
+
+unique(precipitacion_acumulada$Sitio)
+```
+
+Tipografias
+
+```{r}
+font_add_google(
+  name   = "Inter",
+  family = "body_font",
+  bold.wt = 700
+)
+
+showtext_auto()
+```
+
+Texto
+
+```{r}
+title_text    <- "Cumulative precipitation"
+caption_text  <- "Data: Agua Salud Project"
+```
+
+### Acumulada
+
+```{r}
+p <- ggplot(
+  precipitacion_acumulada,
+  aes(
+    x = Fecha,
+    y = Precipitacion_Acumulada,
+    color = Sitio
+  )
+) +
+
+  geom_line(linewidth = 1.2) +
+  
+  scale_y_continuous(limits = c(0, 2500), 
+                        expand = expansion(mult = 0,
+                                           add = 0)) +
+
+  scale_color_manual(values = colores) +
+
+  scale_x_datetime(
+    date_breaks = "1 month",
+    labels = scales::label_date(
+      format = "%b",
+      locale = "en"
+    )
+  ) +
+
+  labs(
+    title    = title_text,
+    subtitle = NULL,
+    caption  = caption_text,
+    x = NULL,
+    y = "Precipitation (mm)",
+    color = NULL
+  ) +
+
+  theme_science(base_size = 20) +
+
+  theme(
+    # Paneles
+    panel.border = element_rect(
+      color     = "grey70",
+      fill      = NA,
+      linewidth = 0.5
+    ),
+    panel.spacing = unit(2, "lines"),
+    
+    # Eje Y
+    
+    axis.title.y = element_text(
+      vjust  = 8
+    ),
+    
+    
+    # Grid
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor.x = element_blank(),
+
+  )
+
+p 
+```
+
+```{r}
+ggsave(
+  filename = "../img/cummulative_precipitation.png",  # nombre del archivo
+  plot     = p,                             # objeto ggplot
+  width    = 16,                            # ancho en pulgadas
+  height   = 9,                             # alto en pulgadas
+  dpi      = 300                             # resolución (alta para publicaciones)
+)
+```
+
+## Promedio de precipitacoin diaria
+
+```{r}
+promedio_diario_lluvia <- promedio_diario_lluvia %>%
+  arrange(Promedio_Diario) %>%
+  mutate(
+    Sitio = factor(Sitio, levels = Sitio)
+  )
+
+
+colores <- c(
+  "#9467bd",
+  "#d62728",
+  "#2ca02c",
+  "#ff7f0e",
+  "#1f77b4"
+)
+
+p <- ggplot(
+  promedio_diario_lluvia,
+  aes(
+    x = Sitio,
+    y = Promedio_Diario,
+    fill = Sitio
+  )
+) +
+  geom_col(width = 0.7) +
+  
+  scale_fill_manual(values = colores) +
+  coord_flip() +
+  labs(
+    title = "Average daily precipitation (mm/day)",
+    x = NULL,
+    y = NULL
+  ) +
+  theme_minimal() +
+
+  theme(
+    
+    # Titulos de los facets
+    strip.text = element_blank(),
+    
+    
+    # Título
+    plot.title.position = "plot",
+    plot.title = element_text(
+      family = "title_font",
+      face   = "bold",
+      size   = 80,
+      margin = margin(b = 20)),
+    
+    # Caption
+    plot.caption  = element_text(
+      family = "body_font", 
+      size   = 40, 
+      color  = "grey40", 
+      margin = margin(20,0,0,0)
+    ),
+    
+    legend.position = "none",
+    
+    # Paneles
+    panel.border = element_rect(
+      color     = "grey70",
+      fill      = NA,
+      linewidth = 0.5
+    ),
+    panel.spacing = unit(2, "lines"),
+    
+    # Ejes
+    axis.title.y = element_text(
+      family = "body_font",
+      face   = "bold",
+      size   = 54,
+      vjust  = 8
+    ),
+    axis.text.x = element_text(
+      family = "body_font",
+      face   = "bold",
+      size   = 54
+    ),
+    axis.text.y = element_text(
+      family = "body_font",
+      face   = "bold",
+      size   = 54
+    ),
+    
+    # Grid
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor.y = element_blank(),
+    
+    # Fondo y márgenes
+    plot.background = element_rect(
+      fill  = "white",
+      color = "white"
+    ),
+    plot.margin = margin(60, 60, 40, 60)
+  )
+
+p
+```
+
+```{r}
+ggsave(
+  filename = "../img/prep_dia_avg_poster.png",  # nombre del archivo
+  plot     = p,                             # objeto ggplot
+  width    = 16,                            # ancho en pulgadas
+  height   = 9,                             # alto en pulgadas
+  dpi      = 300                             # resolución (alta para publicaciones)
+)
+```
